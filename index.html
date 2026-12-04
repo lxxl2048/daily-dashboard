@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A0A0A">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>待办</title>
+<style>
+  :root {
+    --ink: #0A0A0A; --raised: #1A1A1A; --line: #2E2E2E;
+    --text: #EAEAEA; --muted: #8C8C8C; --orange: #FF6A00; --orange-dim: #CC5500;
+    --kai: KaiTi, "楷体", STKaiti, "LXGW WenKai", serif;
+    --mono: Consolas, "Roboto Mono", "Noto Sans Mono", KaiTi, serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; background: var(--ink); color: var(--text); font: 16px/1.4 var(--kai); }
+  body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 1px solid var(--orange); outline-offset: -1px; }
+
+  #panel, #setup { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 2px solid var(--orange); }
+  #head { display: flex; border-bottom: 1px solid var(--line); }
+  #stats { flex: 1; display: flex; }
+  .stat { flex: 1; padding: 6px 10px; border-right: 1px solid var(--line); }
+  .stat small { display: block; font: 11px var(--mono); letter-spacing: .08em; color: var(--muted); }
+  .stat b { font: bold 26px/1.1 var(--mono); color: var(--text); }
+  .stat.hot b { color: var(--orange); }
+  #sync { min-width: 52px; font: 20px var(--mono); color: var(--orange); }
+  #sync:active, #sync.busy { background: var(--orange); color: var(--ink); }
+
+  #add { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  #add span { font: bold 14px var(--mono); color: var(--orange); }
+  #input { flex: 1; min-width: 0; padding: 6px 0; background: none; border: 0; color: var(--text); font: 16px var(--kai); outline: none !important; }
+  #input::placeholder { color: var(--muted); }
+  #add-go { min-width: 40px; min-height: 36px; font: bold 18px var(--mono); color: var(--orange); border: 1px solid var(--line); }
+  #add-go:active { background: var(--orange); color: var(--ink); }
+  #status { padding: 4px 10px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  #status.busy { color: var(--orange); }
+  #status.bad { color: var(--ink); background: var(--orange); font-weight: bold; }
+
+  #list { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+  .bar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; padding: 5px 10px; background: var(--raised); color: var(--orange); font-weight: bold; font-size: 15px; }
+  .bar i { font: bold 13px var(--mono); }
+  .bar.urgent { background: var(--orange); color: var(--ink); }
+  .bar.foldable { cursor: pointer; user-select: none; }
+  .row { display: grid; grid-template-columns: 26px 10px 40px 1fr auto; column-gap: 6px; align-items: start; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+  .row.soon { background: rgba(255, 106, 0, 0.14); box-shadow: inset 3px 0 0 var(--orange); }
+  .mark { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font: bold 15px/1 var(--mono); color: var(--orange); }
+  .row.event .tag { color: var(--orange); }
+  /* 方框 22px，外面再扩一圈点击区域，手指好按 */
+  .box { position: relative; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--orange); font: bold 14px/1 var(--mono); color: transparent; }
+  .box::after { content: ""; position: absolute; inset: -10px; }
+  .box:active { background: var(--orange); color: var(--ink); }
+  .flag { font: bold 15px var(--mono); color: var(--orange); }
+  .tag { font: 11px/22px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .title { text-align: left; overflow-wrap: anywhere; line-height: 22px; }
+  .has-notes { text-decoration: underline dotted var(--muted); text-underline-offset: 4px; }
+  .due { font: bold 13px/22px var(--mono); color: #FFFFFF; margin-left: 6px; padding: 0 6px; background: #3A3A3A; }
+  .due.soon { background: #6E6E6E; }
+  .due.nodate { font-weight: normal; color: var(--muted); background: none; margin-left: 0; padding-left: 4px; }
+  .due-cell { display: flex; flex-direction: column; align-items: stretch; }
+  .weekday { margin-left: 6px; font: 13px/18px var(--kai); color: var(--muted); text-align: center; }
+  .notes { grid-column: 4 / -1; margin-top: 4px; font-size: 14px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  .row.done { grid-template-columns: 26px 1fr; color: var(--muted); }
+  .row.more { display: block; font-size: 13px; color: var(--muted); }
+  .row.done .box { border-color: var(--muted); background: var(--muted); color: var(--ink); }
+  .row.done .title { text-decoration: line-through; }
+  .row.health { grid-template-columns: 26px 1fr; color: var(--orange); }
+  .acts { display: flex; gap: 6px; }
+  .acts button { width: 32px; height: 28px; font: bold 14px/1 var(--mono); color: var(--orange); border: 1px solid var(--line); }
+  .acts button:active { background: var(--orange); color: var(--ink); }
+  #foot { display: flex; justify-content: space-between; align-items: center; padding: 4px 10px; font: 11px var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
+  #foot button { padding: 4px 0 4px 12px; }
+
+  #setup { padding: 16px; gap: 12px; overflow-y: auto; }
+  #setup h1 { font: bold 18px var(--kai); color: var(--orange); }
+  #setup p { font-size: 14px; color: var(--muted); }
+  #setup label { font: 12px var(--mono); color: var(--muted); letter-spacing: .06em; }
+  #setup input { width: 100%; padding: 8px; background: var(--raised); border: 1px solid var(--line); color: var(--text); font: 14px var(--mono); }
+  #setup-actions { display: flex; gap: 8px; }
+  #setup-actions button { flex: 1; padding: 10px 0; font: bold 14px var(--mono); color: var(--orange); border: 1px solid var(--orange); }
+  #setup-actions button:active { background: var(--orange); color: var(--ink); }
+  #setup-error { color: var(--orange); font-size: 14px; }
+</style>
+</head>
+<body>
+<form id="setup" hidden>
+  <h1>/// 连接后台</h1>
+  <p>每台设备只填一次，存在这台设备上，不会上传到别处。</p>
+  <label for="setup-url">APPS SCRIPT 网址（以 /exec 结尾）</label>
+  <input id="setup-url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+  <label for="setup-token">口令</label>
+  <input id="setup-token" type="password" autocomplete="off" spellcheck="false">
+  <div id="setup-error" hidden></div>
+  <div id="setup-actions"><button type="submit">SAVE</button><button type="button" id="setup-cancel">CANCEL</button></div>
+</form>
+
+<div id="panel" hidden>
+  <div id="head">
+    <div id="stats">
+      <div class="stat hot"><small>OPEN</small><b id="open">-</b></div>
+      <div class="stat"><small>7 DAYS</small><b id="week">-</b></div>
+      <div class="stat" id="late-cell"><small>OVERDUE</small><b id="late">-</b></div>
+    </div>
+    <button id="sync" title="同步">↻</button>
+  </div>
+  <form id="add"><span>&gt;&gt;&gt;</span><input id="input" placeholder="买票 @12-20" autocomplete="off" enterkeyhint="done"><button id="add-go" type="submit" title="新增">+</button></form>
+  <div id="status" hidden></div>
+  <div id="list"></div>
+  <div id="foot"><span id="synced">LOADING…</span><button id="settings" type="button" title="改网址或口令">SET</button></div>
+</div>
+
+<script>
+const REFRESH_MS = 5 * 60 * 1000
+const RETRY_MS = 15 * 1000
+const SOON_DAYS = 3
+const DONE_SHOWN = 15
+const GROUPS = ['逾期', '今天', '7 天内', '以后', '无日期']
+const ALERTS_SHOWN = 10
+const SOURCE_SHORT = { sutd: 'SUTD', smu: 'SMU', gmail: 'Gmail', telegram: 'TG', calendar: '日历' }
+// 口令只会发给这种网址，防止填错网址把口令送到别处
+const BACKEND = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/
+const CONFIG_KEY = 'dashboard.config'
+const CACHE_KEY = 'dashboard.cache'
+
+const $ = id => document.getElementById(id)
+const state = {
+  tasks: [], events: [], today: '', openId: '', isAdding: false, message: '', isBad: false, hasSynced: false,
+  syncedAt: '', eventsError: '', isLoadingEvents: false, isDoneOpen: false, isOffline: false, isRefreshing: false,
+  alerts: [], alertHealth: [], alertsUpdated: '', isAlertsOpen: true,
+}
+let retry = null
+
+const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) || fallback } catch { return fallback } }
+let config = readJson(CONFIG_KEY, null)
+
+// ---------- 和后台通信：跟浮窗的 pywebview.api 同名 ----------
+
+async function call(action, args) {
+  if (!config) return { ok: false, error: '还没连接后台' }
+  let reply
+  try {
+    // 不设 Content-Type：默认 text/plain，跨域不触发预检，Apps Script 才收得到
+    const response = await fetch(config.url, { method: 'POST', body: JSON.stringify({ token: config.token, action, args }) })
+    reply = await response.json()
+  } catch {
+    return { ok: false, offline: true, error: navigator.onLine ? '连不上后台' : '没有网络' }
+  }
+  if (reply.auth === false) {
+    showSetup('口令不对或已经作废，请重新填')
+    return { ok: false, error: '口令不对' }
+  }
+  return reply
+}
+
+const api = {
+  list_tasks: () => call('list_tasks'),
+  list_events: () => call('list_events', { tasks: state.tasks.filter(task => task.status === 'needsAction').map(({ title, due }) => ({ title, due })) }),
+  list_alerts: () => call('list_alerts'),
+  set_status: (id, status) => call('set_status', { id, status }),
+  add: text => call('add', { text }),
+}
+
+// ---------- 和浮窗 ui.html 一样的显示规则 ----------
+
+const el = (tag, className, text) => {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+const daysUntil = due => Math.round((Date.parse(due) - Date.parse(state.today)) / 86400000)
+const isSoon = item => Boolean(item.due) && daysUntil(item.due) <= SOON_DAYS
+
+const groupOf = task => {
+  if (!task.due) return '无日期'
+  const days = daysUntil(task.due)
+  return days < 0 ? '逾期' : days === 0 ? '今天' : days <= 7 ? '7 天内' : '以后'
+}
+
+// 只影响显示：「🟡 SMU：交杂费」显示成标记、标签和「交杂费」
+const splitTitle = raw => {
+  const text = raw.replace(/^🟡\s*/u, '')
+  const match = text.match(/^([^\s：·:]{1,6})\s*[：·]\s*(.+)$/su)
+  return { isFlagged: text !== raw, tag: match ? match[1] : '', title: match ? match[2] : text }
+}
+
+const showStatus = (message, isBad = false) => {
+  state.message = message
+  state.isBad = isBad
+  renderStatus()
+}
+
+function renderStatus() {
+  const status = $('status')
+  const text = state.isAdding ? '>>> 正在处理…' : state.message
+  status.hidden = !text
+  status.textContent = text
+  status.className = state.isAdding ? 'busy' : state.isBad ? 'bad' : ''
+}
+
+function bar(name, count, isUrgent) {
+  const node = el('div', isUrgent ? 'bar urgent' : 'bar')
+  node.append(el('span', '', `/// ${name}`), el('i', '', String(count).padStart(2, '0')))
+  return node
+}
+
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+function dueCell(item) {
+  if (!item.due) return el('span', 'due nodate', '--')
+  const badge = el('span', isSoon(item) ? 'due soon' : 'due', item.due.slice(5))
+  if (groupOf(item) !== '7 天内') return badge
+  const [year, month, day] = item.due.slice(0, 10).split('-').map(Number)
+  const cell = el('span', 'due-cell')
+  cell.append(badge, el('span', 'weekday', WEEKDAYS[new Date(year, month - 1, day).getDay()]))
+  return cell
+}
+
+function titleButton(item, text) {
+  const title = el('button', item.notes ? 'title has-notes' : 'title', text)
+  if (item.notes) title.onclick = () => { state.openId = state.openId === item.id ? '' : item.id; render() }
+  else title.style.cursor = 'default'
+  return title
+}
+
+function openRow(task) {
+  const shown = splitTitle(task.title)
+  const row = el('div', isSoon(task) ? 'row soon' : 'row')
+  const box = el('button', 'box', '✓')
+  box.title = '完成'
+  box.onclick = () => setStatus(task, 'completed')
+  row.append(box, el('span', 'flag', shown.isFlagged ? '!' : ''), el('span', 'tag', shown.tag), titleButton(task, shown.title), dueCell(task))
+  if (state.openId === task.id && task.notes) row.append(el('div', 'notes', task.notes))
+  return row
+}
+
+function eventRow(event) {
+  const row = el('div', isSoon(event) ? 'row event soon' : 'row event')
+  const mark = el('span', 'mark', '◇')
+  mark.title = '日历活动'
+  row.append(mark, el('span', 'flag', ''), el('span', 'tag', event.time || '日程'), titleButton(event, event.title), dueCell(event))
+  if (state.openId === event.id && event.notes) row.append(el('div', 'notes', event.notes))
+  return row
+}
+
+// 提醒分组（第二阶段接 watcher）。后台现在返回空，这段不会显示
+function alertRow(alert) {
+  const isUrgent = alert.level === 'urgent'
+  const row = el('div', isUrgent ? 'row alert soon' : 'row alert')
+  row.append(el('span', 'mark', isUrgent ? '⚡' : '·'), el('span', 'flag', ''), el('span', 'tag', SOURCE_SHORT[alert.source] || alert.source))
+  const title = el('button', 'title has-notes', alert.summary)
+  title.onclick = () => { state.openId = state.openId === alert.id ? '' : alert.id; render() }
+  row.append(title, el('span', 'acts'))
+  if (state.openId === alert.id) {
+    row.append(el('div', 'notes', `${alert.source_label} · ${alert.ts.slice(5, 16).replace('T', ' ')}${alert.link ? '\n' + alert.link : ''}`))
+  }
+  return row
+}
+
+function healthRow(message) {
+  const row = el('div', 'row health')
+  row.append(el('span', 'mark', '⚙'), el('span', 'title', message))
+  return row
+}
+
+function renderAlerts(list) {
+  const total = state.alerts.length + state.alertHealth.length
+  if (!total) return
+  const hasUrgent = state.alerts.some(alert => alert.level === 'urgent') || state.alertHealth.length > 0
+  const head = bar(`${state.isAlertsOpen ? '▾' : '▸'} 提醒`, total, hasUrgent)
+  head.classList.add('foldable')
+  head.onclick = () => { state.isAlertsOpen = !state.isAlertsOpen; render() }
+  list.append(head)
+  if (!state.isAlertsOpen) return
+  list.append(...state.alertHealth.map(healthRow), ...state.alerts.slice(0, ALERTS_SHOWN).map(alertRow))
+  if (state.alerts.length > ALERTS_SHOWN) list.append(el('div', 'row more', `另有 ${state.alerts.length - ALERTS_SHOWN} 条较早的提醒未显示`))
+}
+
+function doneRow(task) {
+  const row = el('div', 'row done')
+  const box = el('button', 'box', '✓')
+  box.title = '撤销完成'
+  box.onclick = () => setStatus(task, 'needsAction')
+  row.append(box, el('span', 'title', splitTitle(task.title).title))
+  return row
+}
+
+function render() {
+  const open = state.tasks.filter(task => task.status === 'needsAction')
+    .sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.title.localeCompare(b.title))
+  const done = state.tasks.filter(task => task.status !== 'needsAction')
+    .sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''))
+  const count = name => open.filter(task => groupOf(task) === name).length
+  const late = count('逾期')
+
+  $('open').textContent = state.hasSynced ? open.length : '-'
+  $('week').textContent = state.hasSynced ? count('今天') + count('7 天内') : '-'
+  $('late').textContent = state.hasSynced ? late : '-'
+  $('late-cell').className = late > 0 ? 'stat hot' : 'stat'
+
+  const list = $('list')
+  const scroll = list.scrollTop
+  list.replaceChildren()
+  renderAlerts(list)
+  const items = [...open, ...state.events]
+    .sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time || '').localeCompare(b.time || '') || a.title.localeCompare(b.title))
+  for (const name of GROUPS) {
+    const rows = items.filter(item => groupOf(item) === name)
+    if (!rows.length) continue
+    list.append(bar(name, rows.length, name === '逾期' || name === '今天'), ...rows.map(item => item.kind === 'event' ? eventRow(item) : openRow(item)))
+  }
+  if (done.length) {
+    const doneBar = bar(`${state.isDoneOpen ? '▾' : '▸'} 已完成`, done.length, false)
+    doneBar.classList.add('foldable')
+    doneBar.onclick = () => { state.isDoneOpen = !state.isDoneOpen; render() }
+    list.append(doneBar)
+    if (state.isDoneOpen) {
+      list.append(...done.slice(0, DONE_SHOWN).map(doneRow))
+      if (done.length > DONE_SHOWN) list.append(el('div', 'row more', `另有 ${done.length - DONE_SHOWN} 条较早完成的未显示`))
+    }
+  }
+  list.scrollTop = scroll
+  renderStatus()
+  renderSynced()
+}
+
+function renderSynced() {
+  const watch = state.alertsUpdated ? ` · WATCH ${state.alertsUpdated.slice(11, 16)}${state.alertHealth.length ? ' !' : ''}` : ''
+  const offline = state.isOffline ? ' · OFFLINE' : ''
+  $('synced').textContent = state.syncedAt ? `SYNC ${state.syncedAt}${offline}${state.eventsError ? ' · CAL ERR' : ''}${watch}` : 'LOADING…'
+  $('sync').className = state.isRefreshing ? 'busy' : ''
+}
+
+// ---------- 数据 ----------
+
+// 上次成功拿到的数据存在本机，打开就先显示，没网也能看
+function saveCache() {
+  localStorage.setItem(CACHE_KEY, JSON.stringify({ tasks: state.tasks, events: state.events, today: state.today, syncedAt: state.syncedAt }))
+}
+
+function loadCache() {
+  const cache = readJson(CACHE_KEY, null)
+  if (!cache) return
+  // 分组按这台设备的今天算：缓存是昨天的也不会把今天的待办排到「以后」
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  Object.assign(state, { tasks: cache.tasks || [], events: cache.events || [], today, syncedAt: cache.syncedAt || '', hasSynced: true })
+}
+
+async function refresh() {
+  if (!config || state.isRefreshing) return
+  clearTimeout(retry)
+  state.isRefreshing = true
+  renderSynced()
+  const reply = await api.list_tasks()
+  state.isRefreshing = false
+  if (reply.ok) {
+    Object.assign(state, { tasks: reply.tasks, today: reply.today, hasSynced: true, syncedAt: reply.time, isOffline: false })
+    saveCache()
+    if (state.isBad) showStatus('')
+  } else {
+    state.isOffline = Boolean(reply.offline)
+    showStatus(`!! ${reply.error}`, true)
+    retry = setTimeout(refresh, RETRY_MS)
+  }
+  render()
+  if (reply.ok) {
+    refreshAlerts()
+    refreshEvents()
+  }
+}
+
+async function refreshEvents() {
+  if (state.isLoadingEvents) return
+  state.isLoadingEvents = true
+  const reply = await api.list_events()
+  state.isLoadingEvents = false
+  if (reply.ok) {
+    state.events = reply.events
+    state.eventsError = ''
+    saveCache()
+  } else {
+    state.eventsError = reply.error
+  }
+  render()
+}
+
+async function refreshAlerts() {
+  const reply = await api.list_alerts()
+  if (!reply.ok) return
+  state.alerts = reply.items
+  state.alertHealth = reply.health
+  state.alertsUpdated = reply.updated
+  render()
+}
+
+async function setStatus(task, status) {
+  const previous = task.status
+  task.status = status
+  task.completedAt = status === 'completed' ? new Date().toISOString() : ''
+  render()
+  const reply = await api.set_status(task.id, status)
+  if (!reply.ok) {
+    task.status = previous
+    showStatus(`!! ${reply.error}`, true)
+  } else {
+    saveCache()
+  }
+  render()
+}
+
+async function add(text) {
+  state.isAdding = true
+  state.message = ''
+  renderStatus()
+  const reply = await api.add(text)
+  state.isAdding = false
+  if (!reply.ok) {
+    showStatus(`!! ${reply.error}`, true)
+    return
+  }
+  if (reply.added) showStatus(`ADDED ${reply.added}`)
+  $('input').value = ''
+  await refresh()
+}
+
+// ---------- 连接设置 ----------
+
+// 设置链接：…/#u=<网址>&t=<口令>。# 后面的内容浏览器不会发给 GitHub，读完马上从地址栏抹掉
+function configFromLink() {
+  const params = new URLSearchParams(location.hash.slice(1))
+  if (!params.get('u') && !params.get('t')) return null
+  history.replaceState(null, '', location.pathname + location.search)
+  return { url: params.get('u') || '', token: params.get('t') || '' }
+}
+
+function showSetup(message) {
+  $('setup-url').value = config ? config.url : ''
+  $('setup-token').value = ''
+  $('setup-error').hidden = !message
+  $('setup-error').textContent = message || ''
+  $('setup-cancel').hidden = !config
+  $('setup').hidden = false
+  $('panel').hidden = true
+}
+
+function saveConfig(next) {
+  const url = next.url.trim()
+  const token = next.token.trim()
+  if (!BACKEND.test(url)) return '网址不对：应该是 https://script.google.com/macros/s/…/exec'
+  if (token.length < 32) return '口令太短，请从 Apps Script 执行日志里完整复制'
+  config = { url, token }
+  localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
+  return ''
+}
+
+function showPanel() {
+  $('setup').hidden = true
+  $('panel').hidden = false
+  render()
+  refresh()
+}
+
+$('setup').onsubmit = event => {
+  event.preventDefault()
+  const error = saveConfig({ url: $('setup-url').value, token: $('setup-token').value || (config ? config.token : '') })
+  if (error) { showSetup(error); return }
+  showPanel()
+}
+$('setup-cancel').onclick = showPanel
+$('settings').onclick = () => showSetup('')
+$('sync').onclick = refresh
+$('add').onsubmit = event => {
+  event.preventDefault()
+  const text = $('input').value
+  if (!state.isAdding && text.trim()) add(text)
+}
+// 切回这个 app 时刷新一次
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
+// app 已经开着时点设置链接，只会改 # 不会重新加载页面
+window.addEventListener('hashchange', start)
+
+function start() {
+  const linked = configFromLink()
+  if (linked) {
+    const error = saveConfig(linked)
+    if (error) { showSetup(error); return }
+  }
+  if (!config) { showSetup(''); return }
+  loadCache()
+  showPanel()
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')
+setInterval(refresh, REFRESH_MS)
+start()
+</script>
+</body>
+</html>
