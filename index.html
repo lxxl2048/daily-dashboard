@@ -51,6 +51,7 @@
   .row.soon { background: rgba(255, 106, 0, 0.14); box-shadow: inset 3px 0 0 var(--orange); }
   .mark { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font: bold 15px/1 var(--mono); color: var(--orange); }
   .row.event .tag { color: var(--orange); }
+  .row.event .box { border-style: dashed; }
   /* 方框 22px，外面再扩一圈点击区域，手指好按 */
   .box { position: relative; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--orange); font: bold 14px/1 var(--mono); color: transparent; }
   .box::after { content: ""; position: absolute; inset: -10px; }
@@ -126,6 +127,8 @@ const SOURCE_SHORT = { sutd: 'SUTD', smu: 'SMU', gmail: 'Gmail', telegram: 'TG',
 const BACKEND = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/
 const CONFIG_KEY = 'dashboard.config'
 const CACHE_KEY = 'dashboard.cache'
+// 日历活动的打勾只存在这台设备的 localStorage（{事件 id: 勾掉的时间}），不改 Google 日历
+const EVENT_DONE_KEY = 'dashboard.eventDone'
 
 const $ = id => document.getElementById(id)
 const state = {
@@ -137,6 +140,7 @@ let retry = null
 
 const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) || fallback } catch { return fallback } }
 let config = readJson(CONFIG_KEY, null)
+state.eventDone = readJson(EVENT_DONE_KEY, {})
 
 // ---------- 和后台通信：跟浮窗的 pywebview.api 同名 ----------
 
@@ -242,8 +246,9 @@ function openRow(task) {
 
 function eventRow(event) {
   const row = el('div', isSoon(event) ? 'row event soon' : 'row event')
-  const mark = el('span', 'mark', '◇')
-  mark.title = '日历活动'
+  const mark = el('button', 'box', '✓')
+  mark.title = '勾掉（只在这台设备上，日历不变）'
+  mark.onclick = () => tickEvent(event.id, true)
   row.append(mark, el('span', 'flag', ''), el('span', 'tag', event.time || '日程'), titleButton(event, event.title), dueCell(event))
   if (state.openId === event.id && event.notes) row.append(el('div', 'notes', event.notes))
   return row
@@ -286,15 +291,28 @@ function doneRow(task) {
   const row = el('div', 'row done')
   const box = el('button', 'box', '✓')
   box.title = '撤销完成'
-  box.onclick = () => setStatus(task, 'needsAction')
-  row.append(box, el('span', 'title', splitTitle(task.title).title))
+  box.onclick = () => task.kind === 'event' ? tickEvent(task.id, false) : setStatus(task, 'needsAction')
+  row.append(box, el('span', 'title', task.kind === 'event' ? `◇ ${task.title}` : splitTitle(task.title).title))
   return row
+}
+
+function saveEventDone() {
+  localStorage.setItem(EVENT_DONE_KEY, JSON.stringify(state.eventDone))
+}
+
+function tickEvent(id, isDone) {
+  if (isDone) state.eventDone[id] = new Date().toISOString()
+  else delete state.eventDone[id]
+  saveEventDone()
+  render()
 }
 
 function render() {
   const open = state.tasks.filter(task => task.status === 'needsAction')
     .sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.title.localeCompare(b.title))
-  const done = state.tasks.filter(task => task.status !== 'needsAction')
+  const tickedEvents = state.events.filter(event => state.eventDone[event.id])
+    .map(event => ({ ...event, completedAt: state.eventDone[event.id] }))
+  const done = [...state.tasks.filter(task => task.status !== 'needsAction'), ...tickedEvents]
     .sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''))
   const count = name => open.filter(task => groupOf(task) === name).length
   const late = count('逾期')
@@ -308,7 +326,7 @@ function render() {
   const scroll = list.scrollTop
   list.replaceChildren()
   renderAlerts(list)
-  const items = [...open, ...state.events]
+  const items = [...open, ...state.events.filter(event => !state.eventDone[event.id])]
     .sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time || '').localeCompare(b.time || '') || a.title.localeCompare(b.title))
   for (const name of GROUPS) {
     const rows = items.filter(item => groupOf(item) === name)
@@ -384,6 +402,10 @@ async function refreshEvents() {
   if (reply.ok) {
     state.events = reply.events
     state.eventsError = ''
+    // 活动结束后会从列表里消失，它的打勾记录也一起清掉
+    const ids = new Set(reply.events.map(event => event.id))
+    for (const id of Object.keys(state.eventDone)) if (!ids.has(id)) delete state.eventDone[id]
+    saveEventDone()
     saveCache()
   } else {
     state.eventsError = reply.error
