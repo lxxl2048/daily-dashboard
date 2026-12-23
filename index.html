@@ -129,6 +129,7 @@ const CONFIG_KEY = 'dashboard.config'
 const CACHE_KEY = 'dashboard.cache'
 // 日历活动的打勾只存在这台设备的 localStorage（{事件 id: 勾掉的时间}），不改 Google 日历
 const EVENT_DONE_KEY = 'dashboard.eventDone'
+const EVENT_DONE_KEEP_MS = 60 * 86400000
 
 const $ = id => document.getElementById(id)
 const state = {
@@ -301,6 +302,8 @@ function saveEventDone() {
 }
 
 function tickEvent(id, isDone) {
+  // 别的窗口可能刚写过，先读最新的再改
+  state.eventDone = readJson(EVENT_DONE_KEY, {})
   if (isDone) state.eventDone[id] = new Date().toISOString()
   else delete state.eventDone[id]
   saveEventDone()
@@ -402,9 +405,11 @@ async function refreshEvents() {
   if (reply.ok) {
     state.events = reply.events
     state.eventsError = ''
-    // 活动结束后会从列表里消失，它的打勾记录也一起清掉
+    // 活动偶尔会暂时不在列表里，不能马上删打勾记录；超过 60 天且不在列表里的才清掉
+    state.eventDone = readJson(EVENT_DONE_KEY, {})
     const ids = new Set(reply.events.map(event => event.id))
-    for (const id of Object.keys(state.eventDone)) if (!ids.has(id)) delete state.eventDone[id]
+    const cutoff = new Date(Date.now() - EVENT_DONE_KEEP_MS).toISOString()
+    for (const [id, at] of Object.entries(state.eventDone)) if (!ids.has(id) && at < cutoff) delete state.eventDone[id]
     saveEventDone()
     saveCache()
   } else {
